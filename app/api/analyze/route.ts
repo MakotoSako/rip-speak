@@ -32,35 +32,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 画像入力に対応した通常のGeminiモデルを選ぶ（tts / audio / imagen などを除外）
-    let modelName = "gemini-2.5-flash";
-    try {
-      const modelsRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
-      );
-      if (modelsRes.ok) {
-        const modelsData = await modelsRes.json();
-        const found = (modelsData.models || []).find(
-          (m: { name?: string; supportedGenerationMethods?: string[] }) => {
-            const n = m.name || "";
-            return (
-              n.includes("gemini-2.5-flash") &&
-              !n.includes("tts") &&
-              !n.includes("audio") &&
-              !n.includes("image") &&
-              !n.includes("embedding") &&
-              Array.isArray(m.supportedGenerationMethods) &&
-              m.supportedGenerationMethods.includes("generateContent")
-            );
-          }
-        );
-        if (found?.name) {
-          modelName = found.name.replace(/^models\//, "");
-        }
-      }
-    } catch {
-      // フォールバックの gemini-2.5-flash をそのまま使用
-    }
+    const modelName = "gemini-3.5-flash-lite";
 
     let parts: Array<
       | { text: string }
