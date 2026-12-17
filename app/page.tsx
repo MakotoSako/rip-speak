@@ -134,7 +134,7 @@ export default function HomePage() {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "single", image1: imageDataUrl }),
+        body: JSON.stringify({ mode: "single", imageDataUrl: imageDataUrl }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -163,7 +163,7 @@ export default function HomePage() {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "compatibility", image1: img1, image2: img2 }),
+        body: JSON.stringify({ mode: "compatibility", imageDataUrl1: img1, imageDataUrl2: img2 }),
       });
       const data = await res.json();
       if (!res.ok) {
