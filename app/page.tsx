@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 type SingleFortuneResult = {
   title: string;
@@ -91,7 +93,18 @@ export default function LipFortunePage() {
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.8);
+     // 保存しやすいサイズに縮小＆圧縮
+      const thumbCanvas = document.createElement("canvas");
+      const maxW = 480;
+      const scale = Math.min(1, maxW / canvas.width);
+      thumbCanvas.width = canvas.width * scale;
+      thumbCanvas.height = canvas.height * scale;
+      const tCtx = thumbCanvas.getContext("2d");
+      if (tCtx) {
+        tCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+        return thumbCanvas.toDataURL("image/jpeg", 0.6);
+      }
+      return canvas.toDataURL("image/jpeg", 0.6);
     }
     return "";
   };
@@ -107,6 +120,15 @@ export default function LipFortunePage() {
       await analyzeSingle(imageDataUrl);
       return;
     }
+setSingleResult(data);
+setStep("result");
+// Firestoreに保存（失敗しても占い結果表示は止めない）
+addDoc(collection(db, "fortunes"), {
+  mode: "single",
+  image1: imageDataUrl,
+  result: data,
+  createdAt: serverTimestamp(),
+}).catch((e) => console.error("保存エラー:", e));
 
     if (mode === "compatibility" && personTurn === 1) {
       setCapturedImage1(imageDataUrl);
@@ -121,7 +143,15 @@ export default function LipFortunePage() {
       await analyzeCompatibility(capturedImage1, imageDataUrl);
     }
   };
-
+setCompResult(data);
+setStep("result");
+addDoc(collection(db, "fortunes"), {
+  mode: "compatibility",
+  image1: img1,
+  image2: img2,
+  result: data,
+  createdAt: serverTimestamp(),
+}).catch((e) => console.error("保存エラー:", e));
   const analyzeSingle = async (imageDataUrl: string) => {
     try {
       const response = await fetch("/api/analyze", {
