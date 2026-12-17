@@ -1,521 +1,285 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import React, { useState, useEffect } from "react";
+import {
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  User,
+} from "firebase/auth";
+import {
+  collection,
+  query,
+  orderBy,
+  getDocs,
+  deleteDoc,
+  doc,
+} from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
+import Link from "next/link";
 
-type SingleFortuneResult = {
-  title: string;
-  observedFeatures: string;
-  personality: string;
-  successLuck: string;
-  socialLuck: string;
-  score: number;
-};
-
-type CompatibilityResult = {
-  pairTitle: string;
-  compatibilityScore: number;
-  lipComparison: string;
-  loveCompatibility: string;
-  friendshipAndWork: string;
-  luckyAction: string;
-};
-
-export default function LipFortunePage() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  const [mode, setMode] = useState<"single" | "compatibility">("single");
-  const [step, setStep] = useState<"intro" | "camera" | "analyzing" | "result">("intro");
-  const [personTurn, setPersonTurn] = useState<1 | 2>(1);
-
-  const [capturedImage1, setCapturedImage1] = useState<string | null>(null);
-  const [capturedImage2, setCapturedImage2] = useState<string | null>(null);
-
-  const [singleResult, setSingleResult] = useState<SingleFortuneResult | null>(null);
-  const [compResult, setCompResult] = useState<CompatibilityResult | null>(null);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-
-  const startCamera = async () => {
-    setCameraError(null);
-    setStep("camera");
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
-        audio: false,
-      });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (err) {
-      console.error(err);
-      setCameraError("カメラの起動に失敗しました。ブラウザのカメラ権限を許可してください。");
-    }
+type FortuneRecord = {
+  id: string;
+  mode: "single" | "compatibility";
+  image1?: string;
+  image2?: string;
+  result?: {
+    title?: string;
+    score?: number;
+    pairTitle?: string;
+    compatibilityScore?: number;
   };
+  createdAt?: { toDate?: () => Date };
+};
 
-  const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
+export default function AdminPage() {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const [records, setRecords] = useState<FortuneRecord[]>([]);
+  const [fetching, setFetching] = useState(false);
+
+  const loadRecords = async () => {
+    setFetching(true);
+    try {
+      const q = query(collection(db, "fortunes"), orderBy("createdAt", "desc"));
+      const snap = await getDocs(q);
+      const list: FortuneRecord[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<FortuneRecord, "id">),
+      }));
+      setRecords(list);
+    } catch (err) {
+      console.error("履歴取得エラー:", err);
+      alert("データの取得に失敗しました。Firestoreのルール設定を確認してください。");
+    } finally {
+      setFetching(false);
     }
   };
 
   useEffect(() => {
-    return () => stopCamera();
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setLoading(false);
+      if (currentUser) {
+        loadRecords();
+      }
+    });
+    return () => unsubscribe();
   }, []);
 
-  const startSingleMode = () => {
-    setMode("single");
-    setPersonTurn(1);
-    setCapturedImage1(null);
-    setCapturedImage2(null);
-    startCamera();
-  };
-
-  const startCompatibilityMode = () => {
-    setMode("compatibility");
-    setPersonTurn(1);
-    setCapturedImage1(null);
-    setCapturedImage2(null);
-    startCamera();
-  };
-
-  const takePhotoDataUrl = (): string => {
-    if (!videoRef.current || !canvasRef.current) return "";
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-     // 保存しやすいサイズに縮小＆圧縮
-      const thumbCanvas = document.createElement("canvas");
-      const maxW = 480;
-      const scale = Math.min(1, maxW / canvas.width);
-      thumbCanvas.width = canvas.width * scale;
-      thumbCanvas.height = canvas.height * scale;
-      const tCtx = thumbCanvas.getContext("2d");
-      if (tCtx) {
-        tCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
-        return thumbCanvas.toDataURL("image/jpeg", 0.6);
-      }
-      return canvas.toDataURL("image/jpeg", 0.6);
-    }
-    return "";
-  };
-
-  const handleCapture = async () => {
-    const imageDataUrl = takePhotoDataUrl();
-    if (!imageDataUrl) return;
-
-    if (mode === "single") {
-      setCapturedImage1(imageDataUrl);
-      stopCamera();
-      setStep("analyzing");
-      await analyzeSingle(imageDataUrl);
-      return;
-    }
-setSingleResult(data);
-setStep("result");
-// Firestoreに保存（失敗しても占い結果表示は止めない）
-addDoc(collection(db, "fortunes"), {
-  mode: "single",
-  image1: imageDataUrl,
-  result: data,
-  createdAt: serverTimestamp(),
-}).catch((e) => console.error("保存エラー:", e));
-
-    if (mode === "compatibility" && personTurn === 1) {
-      setCapturedImage1(imageDataUrl);
-      setPersonTurn(2);
-      return;
-    }
-
-    if (mode === "compatibility" && personTurn === 2 && capturedImage1) {
-      setCapturedImage2(imageDataUrl);
-      stopCamera();
-      setStep("analyzing");
-      await analyzeCompatibility(capturedImage1, imageDataUrl);
-    }
-  };
-setCompResult(data);
-setStep("result");
-addDoc(collection(db, "fortunes"), {
-  mode: "compatibility",
-  image1: img1,
-  image2: img2,
-  result: data,
-  createdAt: serverTimestamp(),
-}).catch((e) => console.error("保存エラー:", e));
-  const analyzeSingle = async (imageDataUrl: string) => {
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
     try {
-      const response = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "single", imageDataUrl }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "AI診断APIエラー");
-
-      setSingleResult(data);
-      setStep("result");
-    } catch (err: unknown) {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
       console.error(err);
-      const msg = err instanceof Error ? err.message : "不明なエラー";
-      alert("エラー内容: " + msg);
-      setStep("intro");
+      setError("メールアドレスまたはパスワードが正しくありません。");
     }
   };
 
-  const analyzeCompatibility = async (img1: string, img2: string) => {
+  const handleLogout = async () => {
+    await signOut(auth);
+    setRecords([]);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm("この記録を削除しますか？")) return;
     try {
-      const response = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "compatibility",
-          imageDataUrl1: img1,
-          imageDataUrl2: img2,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "AI診断APIエラー");
-
-      setCompResult(data);
-      setStep("result");
-    } catch (err: unknown) {
-      console.error(err);
-      const msg = err instanceof Error ? err.message : "不明なエラー";
-      alert("エラー内容: " + msg);
-      setStep("intro");
+      await deleteDoc(doc(db, "fortunes", id));
+      setRecords((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      console.error("削除エラー:", err);
+      alert("削除に失敗しました。");
     }
   };
 
-  const reset = () => {
-    stopCamera();
-    setCapturedImage1(null);
-    setCapturedImage2(null);
-    setSingleResult(null);
-    setCompResult(null);
-    setPersonTurn(1);
-    setStep("intro");
-  };
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-gradient-to-br from-rose-100 via-pink-50 to-purple-100 flex items-center justify-center">
+        <div className="w-10 h-10 border-4 border-rose-300 border-t-rose-500 rounded-full animate-spin" />
+      </main>
+    );
+  }
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-rose-100 via-pink-50 to-purple-100 text-rose-950 flex flex-col items-center justify-center p-4 relative overflow-hidden">
-      <div className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 bg-pink-300/30 rounded-full blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-24 w-80 h-80 bg-rose-300/30 rounded-full blur-3xl" />
-
-      <div className="max-w-md w-full bg-white/80 backdrop-blur-xl border-2 border-white rounded-[2.2rem] p-6 sm:p-7 shadow-[0_20px_50px_rgba(244,114,182,0.18)] relative z-10">
+    <main className="min-h-screen bg-gradient-to-br from-rose-100 via-pink-50 to-purple-100 text-rose-950 flex flex-col items-center p-4 py-8">
+      <div
+        className={`w-full bg-white/85 backdrop-blur-xl border-2 border-white rounded-[2.2rem] p-6 sm:p-7 shadow-[0_20px_50px_rgba(244,114,182,0.18)] ${
+          user ? "max-w-4xl" : "max-w-md mt-16"
+        }`}
+      >
         <header className="text-center mb-6">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100/80 border border-rose-200/80 mb-2">
-            <span className="text-[10px]">✨</span>
-            <p className="text-[10px] font-bold tracking-[0.2em] text-rose-500 uppercase">
-              Lip Fortune Telling
-            </p>
-            <span className="text-[10px]">✨</span>
-          </div>
-          <h1 className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-rose-500 via-pink-500 to-fuchsia-500 bg-clip-text text-transparent">
-            くちびる占い
+          <span className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-600 text-[10px] font-bold tracking-widest uppercase mb-2">
+            Admin Console
+          </span>
+          <h1 className="text-xl font-extrabold text-rose-950">
+            くちびる占い 管理者ページ
           </h1>
         </header>
 
-        {step === "intro" && (
-          <div className="text-center space-y-5 py-2">
-            <div className="relative w-28 h-28 mx-auto">
-              <div className="absolute inset-0 bg-gradient-to-tr from-rose-300 to-pink-200 rounded-full animate-pulse opacity-60 blur-md" />
-              <div className="relative w-full h-full bg-gradient-to-b from-white to-rose-50 rounded-full flex items-center justify-center border-2 border-rose-200 shadow-inner text-5xl">
-                💋
-              </div>
-              <span className="absolute -top-1 -right-1 text-lg">🎀</span>
-              <span className="absolute bottom-1 -left-2 text-base">✨</span>
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-sm font-bold text-rose-900">
-                あなたの唇が語る、魅力と未来のストーリー
-              </p>
-              <p className="text-xs text-rose-700/80 leading-relaxed px-2">
-                唇の形・ぷっくり感・口角のバランスをAIがチェック！1人での性格診断も、2人での相性診断もできるよ♡
-              </p>
-            </div>
-
-            <div className="space-y-3 pt-1">
-              <button
-                onClick={startSingleMode}
-                className="w-full py-4 px-6 bg-gradient-to-r from-rose-400 via-pink-500 to-rose-500 hover:from-rose-500 hover:to-pink-600 text-white rounded-full font-bold text-sm shadow-[0_10px_25px_rgba(244,63,94,0.35)] transition-all transform hover:-translate-y-0.5 active:scale-95 flex items-center justify-center gap-2"
-              >
-                <span>📸</span>
-                <span>1人でくちびる占い</span>
-              </button>
-
-              <button
-                onClick={startCompatibilityMode}
-                className="w-full py-3.5 px-6 bg-gradient-to-r from-purple-400 via-fuchsia-500 to-pink-500 hover:from-purple-500 hover:to-pink-600 text-white rounded-full font-bold text-sm shadow-[0_10px_25px_rgba(217,70,239,0.3)] transition-all transform hover:-translate-y-0.5 active:scale-95 flex items-center justify-center gap-2"
-              >
-                <span>💕</span>
-                <span>2人で相性診断（連続撮影）</span>
-              </button>
-            </div>
-
-            <p className="text-[11px] text-rose-400 flex items-center justify-center gap-1 pt-1">
-              <span>🔒</span>
-              <span>撮影した画像は解析後すぐに破棄されます</span>
-            </p>
-          </div>
-        )}
-
-        {step === "camera" && (
-          <div className="space-y-4">
-            {mode === "compatibility" && (
-              <div className="flex items-center justify-between bg-gradient-to-r from-pink-100 to-purple-100 border border-pink-200 px-4 py-2.5 rounded-2xl">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 bg-fuchsia-500 text-white text-xs font-bold rounded-full">
-                    {personTurn === 1 ? "STEP 1 / 2" : "STEP 2 / 2"}
-                  </span>
-                  <span className="text-xs font-bold text-rose-900">
-                    {personTurn === 1 ? "1人目の唇を撮影してね！" : "次は2人目に交代して撮影！"}
-                  </span>
-                </div>
-                {personTurn === 2 && capturedImage1 && (
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-rose-500 font-bold">1人目OK</span>
-                    <img
-                      src={capturedImage1}
-                      alt="1人目"
-                      className="w-7 h-7 rounded-full object-cover border-2 border-white shadow"
-                    />
-                  </div>
-                )}
+        {!user ? (
+          <form onSubmit={handleLogin} className="space-y-4">
+            {error && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-600 text-xs rounded-xl text-center">
+                {error}
               </div>
             )}
 
-            {cameraError ? (
-              <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-sm text-rose-600 text-center">
-                {cameraError}
-              </div>
-            ) : (
-              <div className="relative rounded-3xl overflow-hidden bg-rose-950 aspect-[3/4] flex items-center justify-center border-4 border-white shadow-lg">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover scale-x-[-1]"
-                />
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <div className="w-52 h-28 border-2 border-dashed border-pink-300 rounded-[999px] flex flex-col items-center justify-center bg-pink-500/10 backdrop-blur-[1px] shadow-[0_0_20px_rgba(244,114,182,0.4)]">
-                    <span className="text-lg mb-0.5">💋</span>
-                    <span className="text-xs text-white font-bold drop-shadow">
-                      {mode === "compatibility"
-                        ? `${personTurn}人目の唇を合わせてね`
-                        : "ここに唇を合わせてね"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={reset}
-                className="flex-1 py-3.5 bg-rose-100/80 hover:bg-rose-200/80 text-rose-700 rounded-full text-sm font-bold transition"
-              >
-                もどる
-              </button>
-              <button
-                onClick={handleCapture}
-                className="flex-[2] py-3.5 bg-gradient-to-r from-rose-400 to-pink-500 hover:from-rose-500 hover:to-pink-600 text-white rounded-full text-sm font-bold shadow-[0_8px_20px_rgba(244,63,94,0.3)] transition transform active:scale-95"
-              >
-                {mode === "compatibility" && personTurn === 1
-                  ? "📸 1人目を撮影して次へ"
-                  : "✨ 撮影して診断する"}
-              </button>
-            </div>
-            <canvas ref={canvasRef} className="hidden" />
-          </div>
-        )}
-
-        {step === "analyzing" && (
-          <div className="py-14 text-center space-y-5">
-            <div className="relative w-16 h-16 mx-auto">
-              <div className="w-16 h-16 border-4 border-pink-200 border-t-rose-500 rounded-full animate-spin" />
-              <div className="absolute inset-0 flex items-center justify-center text-xl">
-                {mode === "compatibility" ? "💕" : "💄"}
-              </div>
-            </div>
-            <div className="space-y-1">
-              <p className="text-rose-600 font-bold animate-pulse">
-                {mode === "compatibility"
-                  ? "AIが2人の唇の相性をじっくり鑑定中..."
-                  : "AIが唇の魅力をじっくり解析中..."}
-              </p>
-              <p className="text-xs text-rose-400">もうすぐ診断結果が出るよ♡</p>
-            </div>
-          </div>
-        )}
-
-        {step === "result" && mode === "single" && singleResult && (
-          <div className="space-y-4">
-            {capturedImage1 && (
-              <div className="relative w-24 h-24 mx-auto">
-                <div className="w-full h-full rounded-full overflow-hidden border-4 border-white shadow-[0_8px_20px_rgba(244,114,182,0.3)]">
-                  <img
-                    src={capturedImage1}
-                    alt="Captured lip"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <span className="absolute -bottom-1 -right-1 bg-white rounded-full p-1 shadow text-sm">
-                  💖
-                </span>
-              </div>
-            )}
-
-            <div className="text-center space-y-1.5">
-              <span className="inline-flex items-center gap-1 px-3.5 py-1 bg-gradient-to-r from-rose-100 to-pink-100 border border-rose-200 text-rose-600 font-bold text-xs rounded-full">
-                <span>👑</span>
-                <span>魅力ポテンシャル：{singleResult.score}点</span>
-              </span>
-              <h2 className="text-xl font-extrabold text-rose-950 pt-1">
-                {singleResult.title}
-              </h2>
+            <div>
+              <label className="block text-xs font-bold text-rose-800 mb-1">
+                管理者メールアドレス
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@example.com"
+                className="w-full px-4 py-3 rounded-xl bg-white border border-rose-200 text-sm focus:outline-none focus:border-rose-400"
+              />
             </div>
 
-            {singleResult.observedFeatures && (
-              <div className="bg-gradient-to-r from-rose-50 to-pink-50 border border-rose-200/80 p-3.5 rounded-2xl text-xs text-rose-800 leading-relaxed shadow-sm">
-                <span className="font-bold text-rose-500 block mb-1">
-                  🔍 AIのパーツ観察メモ
-                </span>
-                {singleResult.observedFeatures}
-              </div>
-            )}
-
-            <div className="space-y-3 bg-white/90 border border-pink-100 p-4 rounded-2xl text-sm shadow-sm">
-              <div>
-                <h3 className="text-rose-500 font-bold text-xs mb-1 flex items-center gap-1">
-                  <span>🌷</span>
-                  <span>あなたの基本性格</span>
-                </h3>
-                <p className="text-rose-950/85 text-xs leading-relaxed">
-                  {singleResult.personality}
-                </p>
-              </div>
-              <div className="border-t border-pink-100 pt-2.5">
-                <h3 className="text-amber-500 font-bold text-xs mb-1 flex items-center gap-1">
-                  <span>🌟</span>
-                  <span>今後の成功・ハッピー運</span>
-                </h3>
-                <p className="text-rose-950/85 text-xs leading-relaxed">
-                  {singleResult.successLuck}
-                </p>
-              </div>
-              <div className="border-t border-pink-100 pt-2.5">
-                <h3 className="text-pink-500 font-bold text-xs mb-1 flex items-center gap-1">
-                  <span>💌</span>
-                  <span>愛され対人運・コミュニケーション</span>
-                </h3>
-                <p className="text-rose-950/85 text-xs leading-relaxed">
-                  {singleResult.socialLuck}
-                </p>
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-rose-800 mb-1">
+                パスワード
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-4 py-3 rounded-xl bg-white border border-rose-200 text-sm focus:outline-none focus:border-rose-400"
+              />
             </div>
 
             <button
-              onClick={reset}
-              className="w-full py-3.5 bg-gradient-to-r from-pink-100 to-rose-100 hover:from-pink-200 hover:to-rose-200 text-rose-700 border border-rose-200 rounded-full text-sm font-bold transition shadow-sm"
+              type="submit"
+              className="w-full py-3.5 bg-gradient-to-r from-rose-400 to-pink-500 hover:from-rose-500 hover:to-pink-600 text-white rounded-full font-bold text-sm shadow-md transition transform active:scale-95"
             >
-              🎀 トップにもどる
+              🔐 管理者としてログイン
             </button>
-          </div>
-        )}
 
-        {step === "result" && mode === "compatibility" && compResult && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-center gap-3">
-              {capturedImage1 && (
-                <div className="relative">
-                  <div className="w-20 h-20 rounded-full overflow-hidden border-4 border-white shadow-md">
-                    <img src={capturedImage1} alt="1人目" className="w-full h-full object-cover" />
-                  </div>
-                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
-                    1人目
-                  </span>
-                </div>
-              )}
-
-              <div className="text-2xl animate-bounce">💞</div>
-
-              {capturedImage2 && (
-                <div className="relative">
-                  <div className="w-20 h-20 rounded-full overflow-hidden border-4 border-white shadow-md">
-                    <img src={capturedImage2} alt="2人目" className="w-full h-full object-cover" />
-                  </div>
-                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 bg-fuchsia-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
-                    2人目
-                  </span>
-                </div>
-              )}
+            <div className="text-center pt-2">
+              <Link
+                href="/"
+                className="text-xs text-rose-500 hover:underline font-medium"
+              >
+                ← 占いトップ画面へ戻る
+              </Link>
             </div>
-
-            <div className="text-center space-y-1.5 pt-1">
-              <span className="inline-flex items-center gap-1 px-4 py-1 bg-gradient-to-r from-fuchsia-100 to-pink-100 border border-fuchsia-200 text-fuchsia-600 font-extrabold text-xs rounded-full">
-                <span>💘</span>
-                <span>くちびる相性度：{compResult.compatibilityScore}%</span>
-              </span>
-              <h2 className="text-lg font-extrabold text-rose-950 pt-1">
-                {compResult.pairTitle}
-              </h2>
-            </div>
-
-            <div className="bg-gradient-to-r from-fuchsia-50 to-pink-50 border border-fuchsia-200/80 p-3.5 rounded-2xl text-xs text-rose-800 leading-relaxed shadow-sm">
-              <span className="font-bold text-fuchsia-600 block mb-1">
-                💋 2人の唇バランス比較
-              </span>
-              {compResult.lipComparison}
-            </div>
-
-            <div className="space-y-3 bg-white/90 border border-pink-100 p-4 rounded-2xl text-sm shadow-sm">
+          </form>
+        ) : (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-rose-50 border border-rose-200 p-4 rounded-2xl text-xs">
               <div>
-                <h3 className="text-rose-500 font-bold text-xs mb-1 flex items-center gap-1">
-                  <span>❤️</span>
-                  <span>恋愛・パートナーとしての相性</span>
-                </h3>
-                <p className="text-rose-950/85 text-xs leading-relaxed">
-                  {compResult.loveCompatibility}
-                </p>
+                <p className="text-rose-500 font-bold">✅ ログイン中</p>
+                <p className="text-rose-900 font-medium break-all">{user.email}</p>
               </div>
-              <div className="border-t border-pink-100 pt-2.5">
-                <h3 className="text-purple-500 font-bold text-xs mb-1 flex items-center gap-1">
-                  <span>🤝</span>
-                  <span>友情・コンビとしての相性</span>
-                </h3>
-                <p className="text-rose-950/85 text-xs leading-relaxed">
-                  {compResult.friendshipAndWork}
-                </p>
-              </div>
-              <div className="border-t border-pink-100 pt-2.5">
-                <h3 className="text-amber-500 font-bold text-xs mb-1 flex items-center gap-1">
-                  <span>✨</span>
-                  <span>仲が深まるラッキーアクション</span>
-                </h3>
-                <p className="text-rose-950/85 text-xs leading-relaxed font-medium">
-                  {compResult.luckyAction}
-                </p>
+              <div className="flex gap-2">
+                <button
+                  onClick={loadRecords}
+                  disabled={fetching}
+                  className="px-4 py-2 bg-rose-500 hover:bg-rose-600 text-white rounded-full font-bold transition disabled:opacity-50"
+                >
+                  {fetching ? "読込中..." : "🔄 更新"}
+                </button>
+                <Link
+                  href="/"
+                  className="px-4 py-2 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-full font-bold transition"
+                >
+                  占い画面
+                </Link>
+                <button
+                  onClick={handleLogout}
+                  className="px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white rounded-full font-bold transition"
+                >
+                  ログアウト
+                </button>
               </div>
             </div>
 
-            <button
-              onClick={reset}
-              className="w-full py-3.5 bg-gradient-to-r from-pink-100 to-rose-100 hover:from-pink-200 hover:to-rose-200 text-rose-700 border border-rose-200 rounded-full text-sm font-bold transition shadow-sm"
-            >
-              🎀 トップにもどる
-            </button>
+            <div>
+              <h2 className="text-sm font-bold text-rose-900 mb-3">
+                📸 撮影された写真一覧（{records.length}件）
+              </h2>
+
+              {records.length === 0 ? (
+                <div className="text-center py-10 bg-white/70 border border-pink-100 rounded-2xl text-xs text-rose-400">
+                  まだ保存された写真はありません。占いを実行するとここに表示されます。
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {records.map((rec) => {
+                    const dateStr = rec.createdAt?.toDate
+                      ? rec.createdAt.toDate().toLocaleString("ja-JP")
+                      : "日時不明";
+
+                    return (
+                      <div
+                        key={rec.id}
+                        className="bg-white border border-pink-100 rounded-2xl p-3 shadow-sm flex flex-col gap-2"
+                      >
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-bold ${
+                              rec.mode === "compatibility"
+                                ? "bg-fuchsia-100 text-fuchsia-600"
+                                : "bg-rose-100 text-rose-600"
+                            }`}
+                          >
+                            {rec.mode === "compatibility" ? "💕 2人相性" : "💋 1人占い"}
+                          </span>
+                          <span className="text-rose-400">{dateStr}</span>
+                        </div>
+
+                        <div className="flex gap-2 justify-center">
+                          {rec.image1 && (
+                            <img
+                              src={rec.image1}
+                              alt="撮影写真1"
+                              className="w-1/2 aspect-square object-cover rounded-xl border border-rose-100"
+                            />
+                          )}
+                          {rec.mode === "compatibility" && rec.image2 && (
+                            <img
+                              src={rec.image2}
+                              alt="撮影写真2"
+                              className="w-1/2 aspect-square object-cover rounded-xl border border-rose-100"
+                            />
+                          )}
+                        </div>
+
+                        <div className="text-xs space-y-0.5 pt-1">
+                          <p className="font-bold text-rose-900 truncate">
+                            {rec.mode === "compatibility"
+                              ? rec.result?.pairTitle || "相性診断"
+                              : rec.result?.title || "くちびる占い"}
+                          </p>
+                          <p className="text-rose-500 font-bold text-[11px]">
+                            {rec.mode === "compatibility"
+                              ? `相性度：${rec.result?.compatibilityScore ?? "-"}%`
+                              : `スコア：${rec.result?.score ?? "-"}点`}
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={() => handleDelete(rec.id)}
+                          className="mt-auto w-full py-1.5 bg-red-50 hover:bg-red-100 text-red-500 text-[11px] font-bold rounded-xl transition"
+                        >
+                          🗑️ 削除する
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
