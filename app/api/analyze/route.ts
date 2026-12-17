@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 利用可能なGeminiモデルを取得（なければ gemini-2.5-flash をフォールバック）
+    // 画像入力に対応した通常のGeminiモデルを選ぶ（tts / audio / imagen などを除外）
     let modelName = "gemini-2.5-flash";
     try {
       const modelsRes = await fetch(
@@ -41,20 +41,25 @@ export async function POST(req: Request) {
       if (modelsRes.ok) {
         const modelsData = await modelsRes.json();
         const found = (modelsData.models || []).find(
-          (m: { name?: string; supportedGenerationMethods?: string[] }) =>
-            m.name &&
-            m.name.includes("gemini") &&
-            !m.name.includes("imagen") &&
-            !m.name.includes("embedding") &&
-            Array.isArray(m.supportedGenerationMethods) &&
-            m.supportedGenerationMethods.includes("generateContent")
+          (m: { name?: string; supportedGenerationMethods?: string[] }) => {
+            const n = m.name || "";
+            return (
+              n.includes("gemini-2.5-flash") &&
+              !n.includes("tts") &&
+              !n.includes("audio") &&
+              !n.includes("image") &&
+              !n.includes("embedding") &&
+              Array.isArray(m.supportedGenerationMethods) &&
+              m.supportedGenerationMethods.includes("generateContent")
+            );
+          }
         );
         if (found?.name) {
           modelName = found.name.replace(/^models\//, "");
         }
       }
     } catch {
-      // フォールバックのモデル名をそのまま使用
+      // フォールバックの gemini-2.5-flash をそのまま使用
     }
 
     let parts: Array<
