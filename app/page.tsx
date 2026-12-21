@@ -149,7 +149,7 @@ export default function HomePage() {
         image1: imageDataUrl,
         result: data,
         createdAt: serverTimestamp(),
-      }).then((d) => alert("保存成功！ID: " + d.id)).catch((e) => alert("Firestore保存エラー: " + (e.message || e)));
+      }).catch((e) => console.error("保存エラー:", e));
     } catch (err) {
       console.error(err);
       alert(`エラー内容: ${err instanceof Error ? err.message : "解析に失敗しました"}`);
@@ -179,9 +179,8 @@ export default function HomePage() {
         image2: img2,
         result: data,
         createdAt: serverTimestamp(),
-      }).then((d) => alert("保存成功！ID: " + d.id)).catch((e) => {
+      }).catch((e) => {
   console.error("保存エラー:", e);
-  alert(`Firestore保存エラー: ${e.message || e}`);
 });
     } catch (err) {
       console.error(err);
