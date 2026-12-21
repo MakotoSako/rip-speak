@@ -261,7 +261,7 @@ export default function HomePage() {
             </div>
 
             <p className="text-[11px] text-center text-rose-600/75 pt-3 leading-relaxed">
-              🔒 撮影した画像はサービス改善・品質管理のために保存される場合があります
+              🔒 サービス改善・品質管理のために集計にご協力ください
             </p>
 
             <div className="text-center pt-1">
