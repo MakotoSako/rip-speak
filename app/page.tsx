@@ -294,7 +294,7 @@ export default function HomePage() {
               </div>
             )}
 
-            <div className="relative overflow-hidden rounded-3xl border-4 border-white shadow-inner bg-rose-950/10 aspect-[3/4]">
+            <div className="relative overflow-hidden rounded-3xl border-4 border-white shadow-inner bg-rose-950/10 aspect-[3/4] max-h-[55vh] mx-auto">
               <video
                 ref={videoRef}
                 autoPlay
@@ -310,7 +310,7 @@ export default function HomePage() {
 
             <canvas ref={canvasRef} className="hidden" />
 
-            <div className="flex gap-3">
+            <div className="flex gap-3 sticky bottom-4 z-10 bg-white/80 backdrop-blur-sm p-2 rounded-2xl shadow-lg">
               <button
                 onClick={resetToHome}
                 className="px-5 py-3.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-full font-bold text-xs transition"
