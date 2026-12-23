@@ -239,8 +239,8 @@ export default function HomePage() {
         {step === "home" && (
           <div className="space-y-4">
             <div className="flex justify-center py-4">
-              <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-rose-200 to-pink-100 border-4 border-white shadow-inner flex items-center justify-center text-5xl">
-                💋
+              <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-rose-200 to-pink-100 border-4 border-white shadow-inner flex items-center justify-center overflow-hidden">
+                <img src="/icon-512.png" alt="くちびる占い" className="w-full h-full object-cover" />
               </div>
             </div>
 
